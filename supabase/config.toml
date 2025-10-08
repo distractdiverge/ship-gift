@@ -1,0 +1,45 @@
+# A string used to distinguish different Supabase projects on the same host. Defaults to the
+# working directory name when running `supabase init`.
+project_id = "shipgift"
+
+[api]
+enabled = true
+# Port to use for the API URL.
+port = 54321
+# Schemas to expose in your API. Tables, views and stored procedures in this schema will get API
+# endpoints. public and storage are always included.
+schemas = ["public", "storage", "graphql_public"]
+# Extra schemas to add to the search_path of every request. public is always included.
+extra_search_path = ["public", "extensions"]
+# The maximum number of rows returns from a table or view. Limits payload size for accidental or
+# malicious requests.
+max_rows = 1000
+
+[db]
+# Port to use for the local database URL.
+port = 54322
+# The database major version to use. This has to be the same as your remote database's. Run `SHOW
+# server_version_num;` on the remote database to check.
+major_version = 15
+
+[realtime]
+enabled = true
+# Bind realtime via either IPv4 or IPv6. ip4, ip6, or hexadecimal socket address.
+# ip_version = "ip6"
+
+[studio]
+enabled = true
+# Port to use for Supabase Studio.
+port = 54323
+
+# External URL of the API server that frontend connects to.
+api_external_url = "http://127.0.0.1"
+
+# OpenAI API Key to use for Supabase AI.
+openai_api_key = "env(OPENAI_API_KEY)"
+
+# Enable email testing when testing user invite and password reset flows
+enable_email_testing = true
+
+# Configure one of the supported log levels: trace, debug, info, warn, error, fatal, panic
+log_level = "info"
