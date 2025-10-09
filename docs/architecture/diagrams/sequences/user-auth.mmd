@@ -1,0 +1,86 @@
+```mermaid
+sequenceDiagram
+    actor User
+    participant Browser
+    participant NextJS as Next.js App
+    participant API as API Route
+    participant Supabase as Supabase Auth
+    participant DB as PostgreSQL
+
+    Note over User,DB: User Sign Up Flow
+
+    User->>Browser: Enter email & password
+    Browser->>API: POST /api/auth/signup
+    API->>Supabase: signUp(email, password)
+    Supabase->>Supabase: Hash password (bcrypt)
+    Supabase->>DB: INSERT INTO auth.users
+    Supabase->>DB: INSERT INTO public.users
+    DB-->>Supabase: User created
+    Supabase-->>API: User object
+    API-->>Browser: 201 { user }
+    Browser-->>User: Show success / redirect
+
+    Note over User,DB: User Sign In Flow
+
+    User->>Browser: Enter credentials
+    Browser->>API: POST /api/auth/signin
+    API->>Supabase: signInWithPassword(email, password)
+    Supabase->>DB: SELECT FROM auth.users
+    Supabase->>Supabase: Verify password hash
+    Supabase->>Supabase: Generate JWT tokens
+    Supabase-->>API: { user, session }
+    API-->>Browser: 200 + Set-Cookie (access_token, refresh_token)
+    Browser->>Browser: Store session in AuthContext
+    Browser->>API: GET /api/users/:id (with JWT)
+    API->>Supabase: Query with auth.uid()
+    Supabase->>DB: SELECT FROM users WHERE id = auth.uid()
+    Supabase->>DB: Apply RLS policies
+    DB-->>Supabase: User profile
+    Supabase-->>API: Profile data
+    API-->>Browser: Profile object
+    Browser->>Browser: Update AuthContext
+    Browser-->>User: Show authenticated UI
+
+    Note over User,DB: Session Refresh Flow (Automatic)
+
+    Browser->>Browser: Token expiring soon
+    Browser->>Supabase: refreshSession(refresh_token)
+    Supabase->>DB: Verify refresh token
+    Supabase->>Supabase: Generate new access token
+    Supabase-->>Browser: New tokens
+    Browser->>Browser: Update stored tokens
+
+    Note over User,DB: User Sign Out Flow
+
+    User->>Browser: Click "Sign Out"
+    Browser->>API: POST /api/auth/signout
+    API->>Supabase: signOut()
+    Supabase->>DB: Invalidate session
+    Supabase-->>API: Success
+    API-->>Browser: 200 + Clear cookies
+    Browser->>Browser: Clear AuthContext
+    Browser-->>User: Redirect to homepage
+```
+
+**Status:** ✅ Implemented
+
+**Key Points:**
+- JWT-based authentication
+- Session stored in cookies and React Context
+- Automatic token refresh
+- RLS policies protect data access
+- Password hashing by Supabase
+
+**Security:**
+- ⚠️ No rate limiting on login attempts
+- ⚠️ No account lockout after failed attempts
+- ✅ Generic error messages (doesn't leak user existence)
+- ✅ Passwords never stored in plaintext
+- ✅ JWTs signed and verified
+
+**Files:**
+- Sign up API: `src/app/api/auth/signup/route.ts`
+- Sign in API: `src/app/api/auth/signin/route.ts`
+- Sign out API: `src/app/api/auth/signout/route.ts`
+- Auth Provider: `src/components/providers/AuthProvider.tsx`
+- Database schema: `supabase/migrations/20240101000000_initial_schema.sql`

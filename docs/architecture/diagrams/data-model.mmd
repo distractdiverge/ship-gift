@@ -1,0 +1,269 @@
+```mermaid
+classDiagram
+    class User {
+        +UUID id
+        +string email
+        +string phone
+        +boolean phone_verified
+        +string handle
+        +string avatar_url
+        +int reputation_score
+        +string[] roles
+        +timestamp created_at
+        +timestamp updated_at
+        +signUp()
+        +signIn()
+        +signOut()
+        +updateProfile()
+    }
+
+    class Address {
+        +UUID id
+        +UUID user_id
+        +string masked_token
+        +string city
+        +string state
+        +string country
+        +string zip_code
+        +boolean is_default
+        +timestamp created_at
+    }
+
+    class Item {
+        +UUID id
+        +UUID owner_id
+        +UUID category_id
+        +string title
+        +string description
+        +string[] photos
+        +string condition
+        +int weight_grams
+        +string dimensions
+        +string status
+        +boolean is_bundle_eligible
+        +timestamp bundle_deadline
+        +timestamp created_at
+        +timestamp updated_at
+        +create()
+        +update()
+        +claim()
+        +cancel()
+    }
+
+    class Category {
+        +UUID id
+        +string name
+        +string slug
+        +string description
+        +string icon
+        +UUID parent_id
+        +timestamp created_at
+    }
+
+    class Tag {
+        +UUID id
+        +string name
+        +string category
+        +string color
+        +timestamp created_at
+    }
+
+    class ItemTag {
+        +UUID item_id
+        +UUID tag_id
+    }
+
+    class ShippingQuote {
+        +UUID id
+        +UUID item_id
+        +string carrier
+        +string service
+        +int cost_cents
+        +int estimated_days
+        +string label_type
+        +timestamp expires_at
+        +timestamp created_at
+    }
+
+    class Shipment {
+        +UUID id
+        +UUID item_id
+        +UUID buyer_id
+        +UUID quote_id
+        +string tracking_number
+        +string carrier
+        +string service
+        +string label_url
+        +string status
+        +timestamp shipped_at
+        +timestamp delivered_at
+        +timestamp created_at
+        +timestamp updated_at
+        +generateLabel()
+        +updateTracking()
+        +markDelivered()
+    }
+
+    class Payment {
+        +UUID id
+        +UUID shipment_id
+        +string stripe_payment_intent_id
+        +int amount_cents
+        +string status
+        +timestamp refunded_at
+        +timestamp created_at
+        +processPayment()
+        +refund()
+    }
+
+    class Flag {
+        +UUID id
+        +UUID reporter_id
+        +string target_type
+        +UUID target_id
+        +string reason
+        +string description
+        +string status
+        +timestamp created_at
+        +review()
+        +resolve()
+        +dismiss()
+    }
+
+    %% User relationships
+    User "1" --> "*" Item : owns
+    User "1" --> "*" Shipment : receives
+    User "1" --> "*" Address : has
+    User "1" --> "*" Flag : reports
+
+    %% Item relationships
+    Item "*" --> "1" Category : belongs to
+    Item "*" --> "*" Tag : tagged with
+    Item "1" --> "*" ShippingQuote : has quotes
+    Item "1" --> "*" Shipment : shipped via
+
+    %% Junction table
+    Item "*" --> "*" ItemTag
+    Tag "*" --> "*" ItemTag
+
+    %% Shipment relationships
+    Shipment "*" --> "1" ShippingQuote : uses
+    Shipment "1" --> "1" Payment : paid by
+
+    %% Self-referential
+    Category "1" --> "*" Category : parent/child
+
+    %% Notes
+    note for User "Default reputation: 100<br/>RLS: Users see own data only"
+    note for Item "Status: available → claimed → shipped → delivered<br/>RLS: Public if status=available"
+    note for Address "masked_token prevents address harvesting<br/>RLS: User private data only"
+    note for Shipment "Auto-refund if no carrier scan in 5 days"
+    note for Payment "Platform controls all payments (BR-002)"
+```
+
+**Data Model Overview**
+
+This diagram shows the key domain entities in ShipGift and their relationships.
+
+## Key Entities
+
+### Core Entities
+1. **User** - Platform users (buyers and sellers)
+2. **Item** - Items being given away
+3. **Shipment** - Shipping transactions
+4. **Payment** - Stripe payment records
+
+### Supporting Entities
+5. **Address** - Shipping addresses (privacy-protected)
+6. **Category** - Item classification
+7. **Tag** - Mutual aid tags
+8. **ShippingQuote** - Carrier rate quotes
+9. **Flag** - Content moderation reports
+10. **ItemTag** - Many-to-many junction table
+
+## Relationships
+
+### User Relationships (One-to-Many)
+- **User → Items:** One user can list many items
+- **User → Shipments:** One user can receive many shipments
+- **User → Addresses:** One user can have many addresses
+- **User → Flags:** One user can report many issues
+
+### Item Relationships
+- **Item → Category (Many-to-One):** Each item in one category
+- **Item → Tags (Many-to-Many):** Items can have multiple tags
+- **Item → ShippingQuotes (One-to-Many):** Item can have multiple quotes
+- **Item → Shipments (One-to-Many):** Item can be claimed multiple times (if cancelled)
+
+### Shipment Relationships
+- **Shipment → ShippingQuote (Many-to-One):** Shipment uses one selected quote
+- **Shipment → Payment (One-to-One):** Each shipment has one payment
+
+### Category Hierarchy
+- **Category → Category (Self-referential):** Supports nested categories
+
+## Business Rules Enforced
+
+### Structural Enforcement
+- **BR-001:** No price field on Item (items always free)
+- **BR-002:** Payment tied to Shipment (platform controls payments)
+- **BR-008:** Address has masked_token (privacy protection)
+
+### Constraint Enforcement
+- **BR-006:** Item.condition has CHECK constraint (enum values)
+- **BR-007:** Item.status has CHECK constraint (workflow states)
+- **BR-009:** Flag access controlled by RLS policy
+
+### Default Values
+- **BR-005:** User.reputation_score DEFAULT 100
+- **BR-012:** Item.status DEFAULT 'available'
+
+## Security (Row Level Security)
+
+All tables have RLS policies:
+
+**Users:**
+- Users can only view/update their own profile
+- Public fields: id, handle, reputation_score, avatar_url
+
+**Items:**
+- Anyone can view items WHERE status='available'
+- Owners can view all their items regardless of status
+- Owners can insert/update their own items
+
+**Addresses:**
+- Users can only access their own addresses
+- Full address stored separately (not in schema)
+
+**Shipments:**
+- Visible only to buyer and seller (item owner)
+- Payment details restricted
+
+**Payments:**
+- Visible only to shipment participants
+- RLS prevents unauthorized access
+
+**Flags:**
+- Reporters can view their own flags
+- Admins with 'admin' role can view all flags
+
+## Type Safety
+
+All entities have auto-generated TypeScript types:
+
+```typescript
+import { Database } from '@/types/supabase'
+
+type User = Database['public']['Tables']['users']['Row']
+type Item = Database['public']['Tables']['items']['Row']
+type Shipment = Database['public']['Tables']['shipments']['Row']
+// ... etc
+```
+
+**Generation Command:** `npm run db:generate`
+
+## File References
+
+- **Schema:** `supabase/migrations/20240101000000_initial_schema.sql`
+- **Types:** `src/types/supabase.ts` (auto-generated)
+- **Documentation:** `docs/requirements/data-model.md`

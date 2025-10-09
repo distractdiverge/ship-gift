@@ -1,4 +1,9 @@
 import '@testing-library/jest-dom'
+import { TextEncoder, TextDecoder } from 'util'
+
+// Polyfill for Next.js web APIs
+global.TextEncoder = TextEncoder
+global.TextDecoder = TextDecoder
 
 // Mock Next.js router
 jest.mock('next/navigation', () => ({
@@ -77,4 +82,4 @@ global.fetch = jest.fn(() =>
     ok: true,
     status: 200,
   })
-) as jest.MockedFunction<typeof fetch>
+)

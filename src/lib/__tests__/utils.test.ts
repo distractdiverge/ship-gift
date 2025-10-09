@@ -57,9 +57,9 @@ describe('Utility Functions', () => {
     })
 
     it('maintains Tailwind CSS class priority', () => {
-      // This tests that later classes override earlier ones (Tailwind behavior)
-      expect(cn('bg-red-500', 'bg-blue-500')).toBe('bg-red-500 bg-blue-500')
-      // Note: The actual override behavior depends on CSS specificity, not the cn function
+      // tailwind-merge deduplicates conflicting classes, keeping the last one
+      expect(cn('bg-red-500', 'bg-blue-500')).toBe('bg-blue-500')
+      // Note: tailwind-merge intelligently handles Tailwind class conflicts
     })
 
     it('handles special characters and spaces', () => {

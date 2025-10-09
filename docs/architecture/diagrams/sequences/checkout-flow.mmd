@@ -1,0 +1,185 @@
+```mermaid
+sequenceDiagram
+    actor Buyer
+    participant Browser
+    participant NextJS as Next.js App
+    participant API as API Routes
+    participant DB as PostgreSQL
+    participant Shipping as EasyPost/Shippo
+    participant Stripe
+    actor Seller
+
+    Note over Buyer,Seller: Item Claim & Checkout Flow
+
+    Buyer->>Browser: Browse items
+    Browser->>API: GET /api/items
+    API->>DB: SELECT items WHERE status='available'
+    DB-->>API: Items list
+    API-->>Browser: Items with owner profiles
+    Browser-->>Buyer: Display item cards
+
+    Buyer->>Browser: Click item to view details
+    Browser->>API: GET /api/items/:id
+    API->>DB: SELECT item with relations
+    DB-->>API: Full item details
+    API-->>Browser: Item with photos, owner, category
+    Browser-->>Buyer: Show item detail page
+
+    Buyer->>Browser: Click "Claim Item"
+    Browser->>Browser: Check authentication
+    alt Not authenticated
+        Browser-->>Buyer: Redirect to sign in
+    end
+
+    Browser->>Browser: Show address selection
+    Buyer->>Browser: Select/enter shipping address
+    Browser->>API: POST /api/shipping/quotes
+    Note right of API: Request body:<br/>{<br/>  item_id: string,<br/>  to_address_id: string<br/>}
+
+    API->>DB: Get item details & seller address
+    DB-->>API: Item + seller location
+    API->>Shipping: POST /shipments (get rates)
+    Note right of Shipping: Request:<br/>from_address: seller<br/>to_address: buyer<br/>parcel: dimensions/weight
+
+    Shipping-->>API: Rate quotes (USPS, UPS, FedEx)
+    API->>DB: INSERT INTO shipping_quotes
+    API-->>Browser: Available shipping options
+
+    Browser-->>Buyer: Display shipping options with costs
+    Buyer->>Browser: Select preferred shipping option
+    Buyer->>Browser: Click "Pay Shipping"
+
+    Browser->>API: POST /api/payments
+    Note right of API: Request body:<br/>{<br/>  item_id: string,<br/>  quote_id: string<br/>}
+
+    API->>DB: Verify item still available
+    API->>DB: Get shipping quote
+    API->>Stripe: Create PaymentIntent
+    Note right of Stripe: Amount: shipping cost<br/>Metadata: item_id, quote_id
+
+    Stripe-->>API: Payment intent + client_secret
+    API->>DB: INSERT INTO shipments (status='pending')
+    API->>DB: INSERT INTO payments (status='pending')
+    API->>DB: UPDATE items SET status='claimed'
+    API-->>Browser: { client_secret, shipment_id }
+
+    Browser->>Stripe: confirmCardPayment(client_secret)
+    Note right of Browser: Stripe Elements UI<br/>Card number, CVV, etc.
+
+    Buyer->>Browser: Enter card details
+    Browser->>Stripe: Submit payment
+    Stripe->>Stripe: Process payment
+    Stripe-->>Browser: Payment result
+
+    alt Payment Succeeds
+        Stripe->>API: Webhook: payment_intent.succeeded
+        API->>DB: UPDATE payments SET status='succeeded'
+        API->>Shipping: POST /shipments (create label)
+        Shipping->>Shipping: Generate label & tracking
+        Shipping-->>API: { label_url, tracking_number }
+        API->>DB: UPDATE shipments<br/>SET status='label_created',<br/>label_url, tracking_number
+        API->>DB: Notify seller (TODO: email)
+        API-->>Browser: Success response
+        Browser-->>Buyer: Show success + tracking info
+        API-->>Seller: Email notification (TODO)
+
+    else Payment Fails
+        Stripe->>API: Webhook: payment_intent.failed
+        API->>DB: UPDATE payments SET status='failed'
+        API->>DB: UPDATE items SET status='available'
+        API->>DB: UPDATE shipments SET status='cancelled'
+        API-->>Browser: Error response
+        Browser-->>Buyer: Show error, retry option
+    end
+
+    Note over Buyer,Seller: Shipping & Delivery
+
+    Seller->>Browser: View dashboard
+    Browser->>API: GET /api/users/me/items
+    API->>DB: Get items WHERE owner_id=current_user
+    API-->>Browser: Items with shipment status
+    Browser-->>Seller: Show "Ready to Ship"
+
+    Seller->>Browser: Download shipping label
+    Browser->>API: GET /api/shipments/:id/label
+    API->>DB: Verify seller owns item
+    API-->>Browser: Redirect to label_url
+    Browser-->>Seller: PDF label
+
+    Seller->>Seller: Print label & pack item
+    Seller->>Seller: Drop off at carrier
+
+    Note over Buyer,Seller: Carrier scans package
+
+    Shipping->>API: Webhook: tracking.updated (first_scan)
+    API->>DB: UPDATE shipments<br/>SET status='shipped',<br/>shipped_at=NOW()
+    API->>DB: Notify buyer (TODO: email)
+    API-->>Buyer: Email: "Item shipped!"
+
+    loop Tracking Updates
+        Shipping->>API: Webhook: tracking.updated
+        API->>DB: Update shipment status
+        API->>DB: Notify buyer of progress
+    end
+
+    Shipping->>API: Webhook: tracking.delivered
+    API->>DB: UPDATE shipments<br/>SET status='delivered',<br/>delivered_at=NOW()
+    API->>DB: UPDATE items SET status='delivered'
+    API->>DB: Update seller reputation (+points)
+    API->>DB: Update buyer reputation (+points)
+    API->>DB: Notify both parties (TODO)
+
+    Note over Buyer,Seller: Automatic Refund (if no ship)
+
+    loop Every hour (background job - TODO)
+        API->>DB: SELECT shipments<br/>WHERE status='label_created'<br/>AND created_at < NOW() - INTERVAL '5 days'
+        DB-->>API: Unshipped items
+        API->>Stripe: Refund payment
+        API->>DB: UPDATE payments SET status='refunded'
+        API->>DB: UPDATE shipments SET status='refunded'
+        API->>DB: UPDATE items SET status='available'
+        API->>DB: Decrease seller reputation
+        API->>DB: Notify buyer of refund
+    end
+```
+
+**Status:** ⚠️ NOT IMPLEMENTED (Designed but code not written)
+
+**Required Endpoints (Missing):**
+- `POST /api/items/:id/claim` - Start claim process
+- `POST /api/shipping/quotes` - Get shipping quotes
+- `POST /api/payments` - Create payment and process checkout
+- `POST /api/webhooks/stripe` - Handle Stripe events
+- `POST /api/webhooks/shipping` - Handle carrier events
+- `GET /api/shipments/:id/label` - Download label
+
+**Required Background Jobs (Missing):**
+- Automatic refund check (every hour)
+- Reputation calculations
+- Email notifications
+
+**Database Tables (Ready):**
+- ✅ `shipments` - Shipping records
+- ✅ `shipping_quotes` - Carrier rate quotes
+- ✅ `payments` - Payment transactions
+
+**External Services (Configured but Not Integrated):**
+- ⚠️ Stripe SDK installed
+- ⚠️ EasyPost/Shippo API keys in env template
+- ❌ No integration code
+
+**Business Rules:**
+- BR-001: Items are always free (enforced)
+- BR-002: Platform manages all payments (enforced)
+- BR-004: Automatic refund on non-shipment (designed, not implemented)
+
+**Priority:** 🔴 CRITICAL - Core transaction flow, required for MVP
+
+**Files to Create:**
+- `src/app/items/[id]/page.tsx` - Item detail page
+- `src/app/api/shipping/quotes/route.ts` - Shipping quotes endpoint
+- `src/app/api/payments/route.ts` - Payment processing
+- `src/app/api/webhooks/stripe/route.ts` - Stripe webhooks
+- `src/app/api/webhooks/shipping/route.ts` - Carrier webhooks
+- `src/lib/stripe.ts` - Stripe helper functions
+- `src/lib/shipping.ts` - Shipping helper functions
